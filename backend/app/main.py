@@ -1,3 +1,6 @@
+import asyncio
+import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -8,10 +11,12 @@ from app.config import settings
 from app.db import Base, SessionLocal, engine
 from app.models import Coin, Role, User
 from app.rbac import seed_roles
-from app.routers import auth, coins, users
+from app.catalog import CATALOG
+from app.routers import auth, coins, news, users
+from app.scheduler import run_forever
 from app.security import hash_password
 
-DEFAULT_COINS = [("BTC", "Bitcoin"), ("ETH", "Ethereum"), ("SOL", "Solana"), ("BNB", "BNB"), ("XRP", "XRP")]
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 def init_data(db) -> None:
@@ -21,7 +26,7 @@ def init_data(db) -> None:
         role = db.scalar(select(Role).where(Role.name == "superadmin"))
         db.add(User(email=settings.superadmin_email, password_hash=hash_password(settings.superadmin_password), role=role))
     known = set(db.scalars(select(Coin.symbol)))
-    db.add_all(Coin(symbol=s, name=n) for s, n in DEFAULT_COINS if s not in known)
+    db.add_all(Coin(symbol=c.symbol, name=c.name) for c in CATALOG if c.symbol not in known)
     db.commit()
 
 
@@ -31,10 +36,15 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         init_data(db)
+    task = None
+    if os.getenv("ENABLE_SCHEDULER", "1") == "1":
+        task = asyncio.create_task(run_forever())
     yield
+    if task:
+        task.cancel()
 
 
-app = FastAPI(title="Ducky API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Ducky API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins.split(","),
@@ -44,6 +54,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(coins.router)
+app.include_router(news.router)
 
 
 @app.get("/api/health")

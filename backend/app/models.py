@@ -125,3 +125,30 @@ class WatchlistItem(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     coin: Mapped[Coin] = relationship(lazy="joined")
+
+
+# --- Wiadomości ---------------------------------------------------------------
+
+news_coins = Table(
+    "news_coins",
+    Base.metadata,
+    Column("news_id", ForeignKey("news.id", ondelete="CASCADE"), primary_key=True),
+    Column("coin_id", ForeignKey("coins.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class News(Base):
+    """Wiadomość rynkowa z kanału RSS, powiązana z kryptowalutami, których dotyczy."""
+
+    __tablename__ = "news"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(512))
+    url: Mapped[str] = mapped_column(String(1024), unique=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    sentiment: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    coins: Mapped[list[Coin]] = relationship(secondary=news_coins, lazy="selectin")

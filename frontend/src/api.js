@@ -1,4 +1,4 @@
-// Prosty klient REST z obsługą tokenu JWT.
+// Klient REST z obsługą tokenu JWT.
 
 const TOKEN_KEY = 'ducky_token'
 
@@ -16,14 +16,15 @@ async function request(path, options = {}) {
   const res = await fetch(path, { ...options, headers })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new Error(body.detail || `Błąd ${res.status}`)
+    throw new Error(typeof body.detail === 'string' ? body.detail : `Błąd serwera (${res.status})`)
   }
   return res.status === 204 ? null : res.json()
 }
 
 export const api = {
-  coins: () => request('/api/coins'),
-  candles: (symbol, interval = '1h') => request(`/api/coins/${symbol}/candles?interval=${interval}`),
+  market: () => request('/api/market'),
+  candles: (symbol, interval = '1h') => request(`/api/coins/${symbol}/candles?interval=${interval}&limit=500`),
+  news: (symbol, limit = 30) => request(`/api/news?limit=${limit}${symbol ? `&symbol=${symbol}` : ''}`),
   me: () => request('/api/auth/me'),
   register: (email, password) =>
     request('/api/auth/register', {

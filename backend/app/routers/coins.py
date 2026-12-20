@@ -1,14 +1,17 @@
+from datetime import datetime, timedelta, timezone
+
 import httpx
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import Candle, Coin, User, WatchlistItem
+from app.models import Candle, Coin, News, User, WatchlistItem
 from app.schemas import CandleOut, CoinOut
 from app.security import require
 from app.services.indicators import rsi
+from app.services.market import market_overview
 from app.services.prices import ALLOWED_INTERVALS, sync_coin
 
 router = APIRouter(prefix="/api", tags=["coins"])
@@ -24,6 +27,19 @@ def _coin(db: Session, symbol: str) -> Coin:
 @router.get("/coins", response_model=list[CoinOut])
 def list_coins(db: Session = Depends(get_db)):
     return [CoinOut(symbol=c.symbol, name=c.name) for c in db.scalars(select(Coin).order_by(Coin.id))]
+
+
+@router.get("/market")
+def market(db: Session = Depends(get_db)):
+    """Tabela rynku oraz zbiorcze statystyki wiadomości z ostatnich 24 godzin."""
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    count, avg = db.execute(
+        select(func.count(News.id), func.avg(News.sentiment)).where(News.published_at >= since)
+    ).one()
+    return {
+        "coins": market_overview(db),
+        "stats": {"news_24h": count, "sentiment_24h": None if avg is None else round(float(avg), 3)},
+    }
 
 
 @router.get("/coins/{symbol}/candles", response_model=list[CandleOut])

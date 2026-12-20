@@ -29,6 +29,16 @@ docker compose up --build
 Jeśli port jest zajęty (`port is already allocated` / `address already in use`), zmień `DB_PORT`, `BACKEND_PORT` lub `FRONTEND_PORT` w pliku `.env`.
 Sprawdzenie, kto zajmuje port: `lsof -nP -iTCP:8000 -sTCP:LISTEN`.
 
+## Źródła danych
+
+| Dane | Źródło | Odświeżanie |
+| --- | --- | --- |
+| Świece cenowe (OHLCV) | publiczne API Binance (`/api/v3/klines`) | co 60 s |
+| Wiadomości | kanały RSS: CoinDesk, Cointelegraph, Decrypt, Bitcoin Magazine | co 10 min |
+
+Sentyment nagłówka liczony jest modelem VADER rozszerzonym o słownik terminów rynkowych
+(np. *surge*, *rally*, *hack*, *liquidation*). Wynik ≥ 0,15 to wiadomość pozytywna, ≤ −0,15 negatywna.
+
 ## Testy
 
 ```bash
@@ -64,18 +74,24 @@ backend/
     services/
       indicators.py    # RSI (metoda Wildera), SMA
       prices.py        # pobieranie świec z API Binance
+      market.py        # tabela rynku: zmiany 1h/24h/7d, wolumen, RSI, mini-wykres
+      news.py          # kanały RSS, powiązanie wiadomości z kryptowalutami
+      sentiment.py     # VADER + słownik domenowy kryptowalut
+    scheduler.py       # pobieranie w tle: ceny co minutę, wiadomości co 10 minut
+    catalog.py         # monitorowane kryptowaluty i ich nazwy w wiadomościach
   tests/               # testy pytest
 frontend/
   src/
-    pages/             # Dashboard, logowanie
-    components/        # wykresy ceny i RSI
+    pages/             # tabela rynku, strona kryptowaluty
+    components/        # wykresy, lista wiadomości, okno logowania
 docs/                  # diagramy i materiały do pracy
 ```
 
 ## Plan rozwoju
 
 - [x] Etap 1: architektura, baza danych, logowanie, role, ceny, RSI, wykresy
-- [ ] Etap 2: wiadomości i analiza sentymentu, migracje Alembic, cykliczne pobieranie danych
+- [x] Etap 2: wiadomości z RSS i analiza sentymentu, cykliczne pobieranie danych, tabela rynku
+- [ ] Migracje Alembic
 - [ ] Etap 3: „Dlaczego to się rusza?”, grupowanie wiadomości
 - [ ] Etap 4: „Pamięć rynku”, ranking wiarygodności źródeł
 - [ ] Etap 5: alerty, wykrywacz pompowania, symulator strategii
