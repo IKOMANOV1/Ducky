@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: ducky
       POSTGRES_DB: ducky
     ports:
-      - "5433:5432"  # 5433 na hoście: 5432 często zajmuje lokalny PostgreSQL
+      - "${DB_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +20,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://ducky:ducky@db:5432/ducky
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8000}:8000"
     volumes:
       - ./backend:/app
     depends_on:
@@ -32,7 +32,7 @@ services:
     environment:
       API_URL: http://backend:8000
     ports:
-      - "5173:5173"
+      - "${FRONTEND_PORT:-5173}:5173"
     volumes:
       - ./frontend:/app
       - /app/node_modules

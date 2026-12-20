@@ -26,6 +26,9 @@ docker compose up --build
 - Dokumentacja API (Swagger): http://localhost:8000/docs
 - Konto superadministratora: dane z pliku `.env`
 
+Jeśli port jest zajęty (`port is already allocated` / `address already in use`), zmień `DB_PORT`, `BACKEND_PORT` lub `FRONTEND_PORT` w pliku `.env`.
+Sprawdzenie, kto zajmuje port: `lsof -nP -iTCP:8000 -sTCP:LISTEN`.
+
 ## Testy
 
 ```bash
