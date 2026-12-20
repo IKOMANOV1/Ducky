@@ -3,8 +3,10 @@ import { api } from '../api.js'
 import { compactUsd, price } from '../format.js'
 import { Change, CoinIcon, Rsi, Sparkline, Star } from '../components/bits.jsx'
 import NewsList from '../components/NewsList.jsx'
+import { useApp } from '../context.js'
 
-export default function Market({ market, query, watchlist, onToggleWatch }) {
+export default function Market({ query }) {
+  const { market, watchlist, toggleWatch: onToggleWatch } = useApp()
   const [onlyWatched, setOnlyWatched] = useState(false)
   const [news, setNews] = useState(null)
 
@@ -65,6 +67,11 @@ export default function Market({ market, query, watchlist, onToggleWatch }) {
                     <strong>{c.name}</strong>
                     <span className="muted sym">{c.symbol}</span>
                   </a>
+                  {c.pump && (
+                    <span className={`pump-badge pump-${c.pump.level}`} title={c.pump.message}>
+                      {c.pump.level === 'alert' ? 'Możliwy pump' : 'Gwałtowny wzrost'}
+                    </span>
+                  )}
                 </td>
                 <td className="num">{price(c.price)}</td>
                 <td className="num hide-sm"><Change value={c.change_1h} /></td>

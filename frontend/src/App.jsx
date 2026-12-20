@@ -1,26 +1,43 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, setToken } from './api.js'
+import { AppContext, can } from './context.js'
 import { Logo } from './components/bits.jsx'
 import AuthDialog from './components/AuthDialog.jsx'
+import NotificationBell from './components/NotificationBell.jsx'
 import Market from './pages/Market.jsx'
 import CoinPage from './pages/CoinPage.jsx'
+import Compare from './pages/Compare.jsx'
+import Simulator from './pages/Simulator.jsx'
+import Analytics from './pages/Analytics.jsx'
+import Alerts from './pages/Alerts.jsx'
+import Panel from './pages/Panel.jsx'
 
-// Prosty routing na podstawie adresu po znaku #: #/ i #/coin/BTC
+// Routing na podstawie adresu po znaku #: #/, #/coin/BTC, #/compare, #/simulator, #/analytics, #/alerts, #/panel
+function parseRoute() {
+  const coin = location.hash.match(/^#\/coin\/([A-Za-z0-9]+)/)
+  if (coin) return { page: 'coin', symbol: coin[1].toUpperCase() }
+  const page = location.hash.replace(/^#\/?/, '').split('/')[0]
+  return { page: ['compare', 'simulator', 'analytics', 'alerts', 'panel'].includes(page) ? page : 'market' }
+}
+
 function useRoute() {
-  const parse = () => {
-    const m = location.hash.match(/^#\/coin\/([A-Za-z0-9]+)/)
-    return m ? { page: 'coin', symbol: m[1].toUpperCase() } : { page: 'market' }
-  }
-  const [route, setRoute] = useState(parse)
+  const [route, setRoute] = useState(parseRoute)
   useEffect(() => {
-    const onHash = () => { setRoute(parse()); window.scrollTo(0, 0) }
+    const onHash = () => { setRoute(parseRoute()); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
   return route
 }
 
-const SENTIMENT_WORD = (v) => (v == null ? '—' : v >= 0.15 ? 'pozytywny' : v <= -0.15 ? 'negatywny' : 'neutralny')
+const NAV = [
+  ['market', '#/', 'Rynek'],
+  ['compare', '#/compare', 'Porównanie'],
+  ['simulator', '#/simulator', 'Symulator'],
+  ['analytics', '#/analytics', 'Analizy'],
+]
+
+const mood = (v) => (v == null ? '—' : v >= 0.15 ? 'pozytywny' : v <= -0.15 ? 'negatywny' : 'neutralny')
 
 export default function App() {
   const route = useRoute()
@@ -58,16 +75,33 @@ export default function App() {
     }
   }, [user, watchlist])
 
-  const logout = () => { setToken(null); setUser(null) }
+  const ctx = useMemo(() => ({
+    user, market, watchlist, toggleWatch, openAuth: () => setAuthOpen(true),
+  }), [user, market, watchlist, toggleWatch])
+
+  const logout = () => { setToken(null); setUser(null); if (['alerts', 'panel'].includes(route.page)) location.hash = '#/' }
   const stats = market?.stats
+  const isStaff = can(user, 'news.moderate') || can(user, 'users.block')
+  const current = route.page === 'coin' ? 'market' : route.page
+
+  let page
+  if (route.page === 'coin') page = <CoinPage symbol={route.symbol} key={route.symbol} />
+  else if (route.page === 'compare') page = <Compare />
+  else if (route.page === 'simulator') page = <Simulator />
+  else if (route.page === 'analytics') page = <Analytics />
+  else if (route.page === 'alerts') page = <Alerts />
+  else if (route.page === 'panel') page = user ? <Panel /> : <p className="empty">Zaloguj się, aby otworzyć panel.</p>
+  else page = <Market query={query} />
 
   return (
-    <>
+    <AppContext.Provider value={ctx}>
       <header className="header">
         <div className="container header-row">
           <Logo />
-          <nav className="nav">
-            <a href="#/" className={route.page === 'market' ? 'current' : ''}>Rynek</a>
+          <nav className="nav" aria-label="Główne">
+            {NAV.map(([key, href, label]) => <a key={key} href={href} className={current === key ? 'current' : ''}>{label}</a>)}
+            {user && <a href="#/alerts" className={current === 'alerts' ? 'current' : ''}>Alerty</a>}
+            {isStaff && <a href="#/panel" className={current === 'panel' ? 'current' : ''}>Panel</a>}
           </nav>
           <div className="grow" />
           <label className="search">
@@ -81,6 +115,7 @@ export default function App() {
           </label>
           {user ? (
             <div className="user">
+              <NotificationBell />
               <span className="user-mail" title={`Rola: ${user.role}`}>{user.email}</span>
               <button className="btn" onClick={logout}>Wyloguj</button>
             </div>
@@ -93,26 +128,28 @@ export default function App() {
             <span>Kryptowaluty: <b>{market?.coins.length ?? '—'}</b></span>
             <span>Wiadomości (24 h): <b>{stats?.news_24h ?? '—'}</b></span>
             <span>Nastrój wiadomości (24 h): <b className={stats?.sentiment_24h >= 0.15 ? 'up' : stats?.sentiment_24h <= -0.15 ? 'down' : ''}>
-              {SENTIMENT_WORD(stats?.sentiment_24h)}</b></span>
+              {mood(stats?.sentiment_24h)}</b></span>
+            {market?.coins.some((c) => c.pump) && (
+              <span>Ostrzeżenia o pompowaniu: <b className="down">{market.coins.filter((c) => c.pump).length}</b></span>
+            )}
           </div>
         </div>
       </header>
 
       <main className="container">
         {marketError && <p className="error banner" role="alert">Nie udało się pobrać danych rynku: {marketError}</p>}
-        {route.page === 'coin'
-          ? <CoinPage symbol={route.symbol} market={market} watchlist={watchlist} onToggleWatch={toggleWatch} />
-          : <Market market={market} query={query} watchlist={watchlist} onToggleWatch={toggleWatch} />}
+        {page}
       </main>
 
       <footer className="footer">
         <div className="container">
-          Ducky — projekt inżynierski, Uniwersytet Śląski. Prezentowane dane mają charakter informacyjny i nie są poradą inwestycyjną.
+          Ducky — projekt inżynierski, Uniwersytet Śląski. Dane mają charakter informacyjny i nie są poradą inwestycyjną.
+          Wykresy: <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noreferrer">TradingView Lightweight Charts</a>.
         </div>
       </footer>
 
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)}
         onLoggedIn={(u) => { setUser(u); setAuthOpen(false) }} />
-    </>
+    </AppContext.Provider>
   )
 }

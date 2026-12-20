@@ -12,7 +12,12 @@ from app.schemas import CandleOut, CoinOut
 from app.security import require
 from app.services.indicators import rsi
 from app.services.market import market_overview
-from app.services.prices import ALLOWED_INTERVALS, sync_coin
+from app.services.compare import compare_series
+from app.services.events import market_memory
+from app.services.moves import detect_moves, explain_moves
+from app.services.prices import ALLOWED_INTERVALS, ensure_candles, sync_coin
+from app.services.series import load_series
+from app.settings_store import get_setting
 
 router = APIRouter(prefix="/api", tags=["coins"])
 
@@ -34,7 +39,7 @@ def market(db: Session = Depends(get_db)):
     """Tabela rynku oraz zbiorcze statystyki wiadomości z ostatnich 24 godzin."""
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     count, avg = db.execute(
-        select(func.count(News.id), func.avg(News.sentiment)).where(News.published_at >= since)
+        select(func.count(News.id), func.avg(News.sentiment)).where(News.published_at >= since, News.hidden.is_(False))
     ).one()
     return {
         "coins": market_overview(db),
@@ -54,18 +59,15 @@ def candles(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nieobsługiwany interwał")
     coin = _coin(db, symbol)
 
-    def load():
-        q = (select(Candle).where(Candle.coin_id == coin.id, Candle.interval == interval)
-             .order_by(Candle.open_time.desc()).limit(limit))
-        return list(reversed(db.scalars(q).all()))
-
-    rows = load()
+    try:
+        ensure_candles(db, coin, interval, min_count=min(limit, 100), history=max(limit, 500))
+    except httpx.HTTPError:
+        db.rollback()
+    q = (select(Candle).where(Candle.coin_id == coin.id, Candle.interval == interval)
+         .order_by(Candle.open_time.desc()).limit(limit))
+    rows = list(reversed(db.scalars(q).all()))
     if not rows:
-        try:
-            sync_coin(db, coin, interval)
-        except httpx.HTTPError:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Nie udało się pobrać danych z giełdy")
-        rows = load()
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Nie udało się pobrać danych z giełdy")
 
     closes = pd.Series([r.close for r in rows], dtype=float)
     rsi_values = rsi(closes)
@@ -74,6 +76,40 @@ def candles(
                   rsi=None if pd.isna(x) else round(float(x), 2))
         for r, x in zip(rows, rsi_values)
     ]
+
+
+@router.get("/coins/{symbol}/moves")
+def moves(symbol: str, hours: int = Query(168, ge=24, le=1000), db: Session = Depends(get_db)):
+    """Istotne ruchy ceny z ostatnich `hours` godzin wraz z wiadomościami, które mogą je wyjaśniać."""
+    coin = _coin(db, symbol)
+    s = load_series(db, coin.id, limit=hours + 1)
+    found = detect_moves(s.times, s.closes, get_setting(db, "move_threshold_pct"), get_setting(db, "move_sigma_k"))
+    return explain_moves(db, coin, found, get_setting(db, "news_before_h"), get_setting(db, "news_after_h"))
+
+
+@router.get("/coins/{symbol}/memory")
+def coin_memory(symbol: str, db: Session = Depends(get_db)):
+    return market_memory(db, _coin(db, symbol))
+
+
+@router.get("/compare")
+def compare(symbols: str, interval: str = Query("1h"), limit: int = Query(168, ge=10, le=1000),
+            db: Session = Depends(get_db)):
+    if interval not in ALLOWED_INTERVALS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nieobsługiwany interwał")
+    wanted = [x.strip().upper() for x in symbols.split(",") if x.strip()][:6]
+    if len(wanted) < 2:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Wybierz co najmniej dwie kryptowaluty")
+    data = {}
+    for sym in wanted:
+        coin = _coin(db, sym)
+        try:
+            ensure_candles(db, coin, interval, min_count=limit, history=max(limit, 500))
+        except httpx.HTTPError:
+            db.rollback()
+        s = load_series(db, coin.id, interval, limit)
+        data[sym] = (s.times, s.closes)
+    return compare_series(data, interval)
 
 
 @router.post("/coins/{symbol}/sync")

@@ -17,12 +17,17 @@ class UserOut(BaseModel):
     id: int
     email: str
     role: str
+    level: int
+    permissions: list[str]
     is_active: bool
+    blocked_until: datetime | None = None
     created_at: datetime
 
     @classmethod
     def from_model(cls, u) -> "UserOut":
-        return cls(id=u.id, email=u.email, role=u.role.name, is_active=u.is_active, created_at=u.created_at)
+        return cls(id=u.id, email=u.email, role=u.role.name, level=u.role.level,
+                   permissions=sorted(p.code for p in u.role.permissions), is_active=u.is_active,
+                   blocked_until=u.blocked_until, created_at=u.created_at)
 
 
 class RoleChangeIn(BaseModel):

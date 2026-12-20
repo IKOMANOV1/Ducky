@@ -2,11 +2,18 @@ from app.services import prices
 from tests.conftest import token_for
 
 
+import time
+
+NOW_H = int(time.time() // 3600 * 3600 * 1000)
+
+
 def fake_klines(pair, interval="1h", limit=500):
+    """Świece kończące się w bieżącej godzinie (dane „świeże”)."""
+    n = 150
     return [
-        {"open_time": 1_700_000_000_000 + i * 3_600_000, "open": 100 + i, "high": 101 + i,
+        {"open_time": NOW_H - (n - 1 - i) * 3_600_000, "open": 100 + i, "high": 101 + i,
          "low": 99 + i, "close": 100 + i, "volume": 10.0}
-        for i in range(40)
+        for i in range(n)
     ]
 
 
@@ -17,7 +24,7 @@ def test_candles_are_fetched_once_and_include_rsi(client, monkeypatch):
     resp = client.get("/api/coins/btc/candles")
     assert resp.status_code == 200
     data = resp.json()
-    assert len(data) == 40
+    assert len(data) == 150
     assert data[0]["rsi"] is None
     assert data[-1]["rsi"] == 100.0
 

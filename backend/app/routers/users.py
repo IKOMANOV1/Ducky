@@ -29,7 +29,7 @@ def _get_target(db: Session, actor: User, user_id: int) -> User:
 
 
 @router.get("", response_model=list[UserOut])
-def list_users(db: Session = Depends(get_db), _: User = Depends(require("users.manage"))):
+def list_users(db: Session = Depends(get_db), _: User = Depends(require("users.block"))):
     return [UserOut.from_model(u) for u in db.scalars(select(User).order_by(User.id))]
 
 

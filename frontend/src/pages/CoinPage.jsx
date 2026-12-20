@@ -1,34 +1,45 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { compactUsd, price, rsiZone } from '../format.js'
+import { useApp } from '../context.js'
+import { compactUsd, dateTime, price, rsiZone, SENTIMENT } from '../format.js'
 import { Change, CoinIcon, Star } from '../components/bits.jsx'
-import PriceChart from '../components/PriceChart.jsx'
-import RsiChart from '../components/RsiChart.jsx'
+import CandleChart from '../components/charts/CandleChart.jsx'
 import NewsList from '../components/NewsList.jsx'
+import MemoryTable from '../components/MemoryTable.jsx'
+import QuickAlert from '../components/QuickAlert.jsx'
 
 const INTERVALS = [
-  ['15m', '15 min'],
-  ['1h', '1 h'],
-  ['4h', '4 h'],
-  ['1d', '1 dzień'],
+  ['15m', '15 min', 500],
+  ['1h', '1 h', 720],
+  ['4h', '4 h', 540],
+  ['1d', '1 dzień', 365],
 ]
 
-export default function CoinPage({ symbol, market, watchlist, onToggleWatch }) {
+export default function CoinPage({ symbol }) {
+  const { market, watchlist, toggleWatch } = useApp()
   const coin = market?.coins.find((c) => c.symbol === symbol)
+  const chartRef = useRef(null)
   const [interval, setTimeframe] = useState('1h')
   const [candles, setCandles] = useState(null)
+  const [moves, setMoves] = useState(null)
+  const [memory, setMemory] = useState(null)
   const [news, setNews] = useState(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
     setCandles(null)
     setError('')
-    api.candles(symbol, interval).then(setCandles).catch((e) => { setError(e.message); setCandles([]) })
+    const limit = INTERVALS.find((i) => i[0] === interval)[2]
+    api.candles(symbol, interval, limit)
+      .then(setCandles)
+      .catch((e) => { setError(e.message || 'Nie udało się pobrać wykresu'); setCandles([]) })
   }, [symbol, interval])
 
   useEffect(() => {
-    setNews(null)
+    setMoves(null); setNews(null); setMemory(null)
+    api.moves(symbol).then((m) => setMoves(m.reverse())).catch(() => setMoves([]))
     api.news(symbol, 20).then(setNews).catch(() => setNews([]))
+    api.coinMemory(symbol).then(setMemory).catch(() => setMemory([]))
   }, [symbol])
 
   if (market && !coin) {
@@ -49,12 +60,19 @@ export default function CoinPage({ symbol, market, watchlist, onToggleWatch }) {
           <CoinIcon symbol={symbol} size={32} />
           <h1>{coin?.name || symbol}</h1>
           <span className="badge">{symbol}</span>
-          <Star active={watched} onClick={() => onToggleWatch(symbol)} label={watched ? 'Przestań obserwować' : 'Obserwuj'} />
+          <Star active={watched} onClick={() => toggleWatch(symbol)} label={watched ? 'Przestań obserwować' : 'Obserwuj'} />
         </div>
         <div className="coin-price">
           <span className="big">{price(coin?.price)}</span>
           <Change value={coin?.change_24h} />
         </div>
+
+        {coin?.pump && (
+          <div className={`pump pump-${coin.pump.level}`} role="alert">
+            <strong>{coin.pump.level === 'alert' ? 'Możliwe pompowanie' : 'Gwałtowny wzrost'}</strong>
+            <p>{coin.pump.message}</p>
+          </div>
+        )}
 
         <dl className="facts">
           <div><dt>Zmiana 1 h</dt><dd><Change value={coin?.change_1h} /></dd></div>
@@ -64,7 +82,10 @@ export default function CoinPage({ symbol, market, watchlist, onToggleWatch }) {
             <dt>RSI (14, 1 h)</dt>
             <dd>{coin?.rsi?.toFixed(1) ?? '—'} {zone && <span className={`rsi rsi-${zone.key}`}>{zone.text}</span>}</dd>
           </div>
+          <div><dt>Wiadomości (6 h)</dt><dd>{coin?.news_6h ?? '—'}</dd></div>
         </dl>
+
+        <QuickAlert symbol={symbol} price={coin?.price} />
         <p className="footnote">Dane: Binance, para {symbol}/USDT. Ducky nie udziela porad inwestycyjnych.</p>
       </aside>
 
@@ -79,11 +100,47 @@ export default function CoinPage({ symbol, market, watchlist, onToggleWatch }) {
           </div>
         </div>
         {error && <p className="error" role="alert">{error}</p>}
-        <div className="chart-box">
-          {candles === null ? <div className="chart-loading">Ładowanie wykresu…</div> : <PriceChart candles={candles} symbol={symbol} />}
+        {candles === null && <div className="chart-loading">Ładowanie wykresu…</div>}
+        <div hidden={candles === null}>
+          <CandleChart ref={chartRef} candles={candles || []} moves={moves || []} />
         </div>
-        <h3 className="subhead">RSI (14)</h3>
-        <div className="chart-box rsi-box">{candles && <RsiChart candles={candles} />}</div>
+
+        <section className="section">
+          <h2>Dlaczego to się rusza?</h2>
+          <p className="lead">Istotne ruchy ceny z ostatnich 3 tygodni i wiadomości opublikowane tuż przed nimi lub w ich trakcie. Kliknij ruch, aby przybliżyć go na wykresie.</p>
+          {moves === null && <p className="muted">Szukam ruchów…</p>}
+          {moves?.length === 0 && <p className="empty">W tym okresie cena {coin?.name || symbol} nie wykonała ruchów nietypowych dla tej kryptowaluty.</p>}
+          <ol className="moves">
+            {moves?.map((m) => (
+              <li key={m.t}>
+                <button className="move-head" onClick={() => chartRef.current?.focus(m.t)}>
+                  <Change value={m.change_pct} />
+                  <span>{dateTime(m.t)}</span>
+                  <span className="muted">{price(m.price_before)} → {price(m.price_after)}</span>
+                </button>
+                {m.news.length === 0 ? (
+                  <p className="muted move-none">Brak wiadomości w tym oknie czasowym — ruch mógł wynikać z samego handlu (np. likwidacji pozycji).</p>
+                ) : (
+                  <ul className="move-news">
+                    {m.news.map((n, i) => (
+                      <li key={n.id}>
+                        {i === 0 && <span className="likely">Najbardziej prawdopodobna przyczyna</span>}
+                        <a href={n.url} target="_blank" rel="noreferrer">{n.title}</a>
+                        <span className="muted"> · {n.source}, {dateTime(n.published_at)} · {SENTIMENT[n.sentiment_label]}{n.coin_specific ? '' : ' · wiadomość o całym rynku'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="section">
+          <h2>Pamięć rynku: {coin?.name || symbol}</h2>
+          <p className="lead">Jak cena {coin?.name || symbol} reagowała w przeszłości na wiadomości danego typu. Reakcja „na tle rynku” odejmuje ruch Bitcoina w tym samym czasie.</p>
+          <MemoryTable rows={memory} emptyText="Za mało historii: pamięć buduje się z każdą pobraną wiadomością, dla której znamy już cenę po 24 godzinach." />
+        </section>
 
         <section className="section">
           <h2>Wiadomości o {coin?.name || symbol}</h2>
@@ -93,3 +150,4 @@ export default function CoinPage({ symbol, market, watchlist, onToggleWatch }) {
     </div>
   )
 }
+

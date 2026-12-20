@@ -1,14 +1,17 @@
 """Pobieranie świec cenowych z publicznego API Binance i zapis do bazy."""
 
+import time
+
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Candle, Coin
 
-ALLOWED_INTERVALS = {"15m", "1h", "4h", "1d"}
+INTERVAL_MS = {"15m": 900_000, "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}
+ALLOWED_INTERVALS = set(INTERVAL_MS)
 
 
 def fetch_klines(pair: str, interval: str = "1h", limit: int = 500) -> list[dict]:
@@ -54,3 +57,17 @@ def save_candles(db: Session, coin: Coin, interval: str, rows: list[dict]) -> in
 
 def sync_coin(db: Session, coin: Coin, interval: str = "1h", limit: int = 500) -> int:
     return save_candles(db, coin, interval, fetch_klines(coin.pair, interval, limit))
+
+
+def ensure_candles(db: Session, coin: Coin, interval: str, min_count: int = 100, history: int = 500) -> None:
+    """Dociąga świece, gdy jest ich za mało albo ostatnia jest starsza niż dwa interwały."""
+    count, last = db.execute(
+        select(func.count(Candle.id), func.max(Candle.open_time))
+        .where(Candle.coin_id == coin.id, Candle.interval == interval)
+    ).one()
+    now_ms = int(time.time() * 1000)
+    if count < min_count:
+        sync_coin(db, coin, interval, history)
+    elif last is None or now_ms - last > 2 * INTERVAL_MS[interval]:
+        missing = (now_ms - last) // INTERVAL_MS[interval] + 2
+        sync_coin(db, coin, interval, int(min(1000, max(missing, 3))))

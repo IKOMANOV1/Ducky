@@ -39,3 +39,9 @@ export function rsiZone(rsi) {
   if (rsi <= 30) return { key: 'low', text: 'Wyprzedanie' }
   return null
 }
+
+export const signedPercent = (value) =>
+  value == null ? '—' : `${value > 0 ? '+' : value < 0 ? '−' : ''}${percent(value)}`
+
+export const dateTime = (iso) =>
+  new Date(iso).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
