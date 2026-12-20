@@ -1,8 +1,9 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-import httpx
 
 from app.db import get_db
 from app.models import Coin
@@ -10,6 +11,8 @@ from app.services.backtest import STRATEGIES, run_backtest
 from app.services.events import market_memory, source_ranking
 from app.services.prices import ALLOWED_INTERVALS, ensure_candles
 from app.services.series import load_series
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["analytics"])
 
@@ -51,7 +54,8 @@ def backtest(data: BacktestIn, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Nieznana kryptowaluta")
     try:
         ensure_candles(db, coin, data.interval, min_count=data.limit, history=1000)
-    except httpx.HTTPError:
+    except Exception as exc:  # brak odpowiedzi giełdy nie może psuć odpowiedzi API
+        log.warning("Nie udało się odświeżyć świec %s: %s", coin.symbol, exc)
         db.rollback()
     s = load_series(db, coin.id, data.interval, data.limit)
     try:

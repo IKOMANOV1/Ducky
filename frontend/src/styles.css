@@ -268,6 +268,7 @@ select, .sim-form input, .quick-alert input, .inline-form input, .settings input
 .hint { color: var(--muted); font-size: 12px; margin: -6px 0 0; }
 .switch { text-align: center; color: var(--muted); margin: 4px 0 0; }
 .error { color: var(--down); margin: 0; }
+.notice { background: #FFF6DB; color: #6B5000; padding: 10px 14px; border-radius: 8px; margin: 0 0 12px; }
 .banner { background: #FDECEE; padding: 10px 14px; border-radius: 8px; margin-top: 16px; }
 
 .footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; padding: 24px 0 32px; margin-top: 40px; }

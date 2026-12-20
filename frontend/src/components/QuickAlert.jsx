@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import usePersisted from '../usePersisted.js'
 import { api } from '../api.js'
 import { useApp } from '../context.js'
 
@@ -13,7 +14,7 @@ const KINDS = [
 
 export default function QuickAlert({ symbol, price }) {
   const { user, openAuth } = useApp()
-  const [kind, setKind] = useState('price_above')
+  const [kind, setKind] = usePersisted('alert.kind', 'price_above', (v) => KINDS.some((k) => k[0] === v))
   const [value, setValue] = useState('')
   const [msg, setMsg] = useState('')
 

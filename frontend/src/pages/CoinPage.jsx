@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import usePersisted from '../usePersisted.js'
 import { api } from '../api.js'
 import { useApp } from '../context.js'
 import { compactUsd, dateTime, price, rsiZone, SENTIMENT } from '../format.js'
@@ -19,7 +20,7 @@ export default function CoinPage({ symbol }) {
   const { market, watchlist, toggleWatch } = useApp()
   const coin = market?.coins.find((c) => c.symbol === symbol)
   const chartRef = useRef(null)
-  const [interval, setTimeframe] = useState('1h')
+  const [interval, setTimeframe] = usePersisted('coin.interval', '1h', (v) => INTERVALS.some((i) => i[0] === v))
   const [candles, setCandles] = useState(null)
   const [moves, setMoves] = useState(null)
   const [memory, setMemory] = useState(null)

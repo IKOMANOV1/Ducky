@@ -167,3 +167,38 @@ def test_compare_endpoint(client, db):
     assert corr[("BTC", "BTC")] == 1.0
     assert body["series"][0]["points"][0]["pct"] == 0.0
     assert client.get("/api/compare?symbols=BTC").status_code == 400
+
+
+def test_compare_skips_coin_without_fresh_data():
+    from app.services.compare import compare_series
+    h = 3_600_000
+    fresh = ([10**12 + i * h for i in range(50)], [100.0 + i for i in range(50)])
+    stale = ([5 * 10**11 + i * h for i in range(50)], [5.0] * 50)
+    body = compare_series({"BTC": fresh, "ETH": fresh, "TON": stale, "SUI": ([], [])}, "1h")
+    assert body["missing"] == ["SUI", "TON"]
+    assert [m["symbol"] for m in body["metrics"]] == ["BTC", "ETH"] and body["points"] == 50
+    only_one = compare_series({"BTC": fresh, "TON": stale}, "1h")
+    assert only_one["series"] == [] and only_one["missing"] == ["TON"]
+
+
+def test_compare_shorter_history_does_not_cut_others():
+    from app.services.compare import compare_series
+    h = 3_600_000
+    long = ([10**12 + i * h for i in range(168)], [100.0 + i for i in range(168)])
+    short = ([10**12 + i * h for i in range(120, 168)], [1.0 + i / 100 for i in range(48)])
+    body = compare_series({"BTC": long, "NEW": short}, "1h")
+    assert body["points"] == 48 and body["missing"] == []  # wspólny okres zaczyna się, gdy dane mają obie monety
+
+
+def test_compare_endpoint_survives_exchange_error(client, db, monkeypatch):
+    from app.services import prices
+
+    def boom(*a, **k):
+        raise RuntimeError("Binance niedostępny")
+
+    monkeypatch.setattr(prices, "fetch_klines", boom)
+    add_candles(db, "BTC", [100 + i for i in range(200)])
+    add_candles(db, "ETH", [200 + i for i in range(200)])
+    resp = client.get("/api/compare?symbols=BTC,ETH,TON&limit=168")
+    assert resp.status_code == 200
+    assert resp.json()["missing"] == ["TON"]

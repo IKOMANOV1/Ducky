@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import usePersisted from '../usePersisted.js'
 import { api } from '../api.js'
 import { useApp } from '../context.js'
 import { dateTime, price } from '../format.js'
@@ -20,9 +21,10 @@ const PERIODS = [
 
 export default function Simulator() {
   const { market } = useApp()
-  const [form, setForm] = useState({ symbol: 'BTC', strategy: 'rsi', period: 0, fee_pct: 0.1, initial: 1000,
-    rsi_low: 30, rsi_high: 70, rsi_period: 14, sma_fast: 20, sma_slow: 50 })
-  const [result, setResult] = useState(null)
+  const [form, setForm] = usePersisted('simulator.form', { symbol: 'BTC', strategy: 'rsi', period: 0, fee_pct: 0.1, initial: 1000,
+    rsi_low: 30, rsi_high: 70, rsi_period: 14, sma_fast: 20, sma_slow: 50 },
+    (v) => v && typeof v.symbol === 'string' && typeof v.strategy === 'string')
+  const [result, setResult] = usePersisted('simulator.result', null, (v) => v === null || Array.isArray(v?.equity))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))

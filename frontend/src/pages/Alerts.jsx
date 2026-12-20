@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import usePersisted from '../usePersisted.js'
 import { api } from '../api.js'
 import { useApp } from '../context.js'
 import { dateTime } from '../format.js'
@@ -10,7 +11,7 @@ export default function Alerts() {
   const { user, openAuth, market } = useApp()
   const [alerts, setAlerts] = useState(null)
   const [notes, setNotes] = useState(null)
-  const [symbol, setSymbol] = useState('BTC')
+  const [symbol, setSymbol] = usePersisted('alerts.symbol', 'BTC', (v) => typeof v === 'string')
 
   const load = () => {
     api.alerts().then(setAlerts).catch(() => setAlerts([]))

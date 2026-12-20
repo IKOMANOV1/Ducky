@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import usePersisted from '../usePersisted.js'
 import { api } from '../api.js'
 import { can, useApp } from '../context.js'
 import { dateTime } from '../format.js'
@@ -169,7 +170,7 @@ export default function Panel() {
     ['settings', 'Parametry detektorów', 'sources.manage', Settings],
     ['audit', 'Dziennik działań', 'audit.read', Audit],
   ].filter(([, , perm]) => can(user, perm))
-  const [tab, setTab] = useState(tabs[0]?.[0])
+  const [tab, setTab] = usePersisted('panel.tab', tabs[0]?.[0], (v) => tabs.some((t) => t[0] === v))
 
   if (!tabs.length) return <p className="empty">Panel jest dostępny dla moderatorów i administratorów.</p>
   const Current = tabs.find((t) => t[0] === tab)?.[3] || tabs[0][3]

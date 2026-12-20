@@ -1,6 +1,7 @@
+import logging
+
 from datetime import datetime, timedelta, timezone
 
-import httpx
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
@@ -18,6 +19,8 @@ from app.services.moves import detect_moves, explain_moves
 from app.services.prices import ALLOWED_INTERVALS, ensure_candles, sync_coin
 from app.services.series import load_series
 from app.settings_store import get_setting
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["coins"])
 
@@ -61,7 +64,8 @@ def candles(
 
     try:
         ensure_candles(db, coin, interval, min_count=min(limit, 100), history=max(limit, 500))
-    except httpx.HTTPError:
+    except Exception as exc:  # brak odpowiedzi giełdy nie może psuć odpowiedzi API
+        log.warning("Nie udało się odświeżyć świec %s: %s", coin.symbol, exc)
         db.rollback()
     q = (select(Candle).where(Candle.coin_id == coin.id, Candle.interval == interval)
          .order_by(Candle.open_time.desc()).limit(limit))
@@ -105,7 +109,8 @@ def compare(symbols: str, interval: str = Query("1h"), limit: int = Query(168, g
         coin = _coin(db, sym)
         try:
             ensure_candles(db, coin, interval, min_count=limit, history=max(limit, 500))
-        except httpx.HTTPError:
+        except Exception as exc:
+            log.warning("Nie udało się odświeżyć świec %s: %s", sym, exc)
             db.rollback()
         s = load_series(db, coin.id, interval, limit)
         data[sym] = (s.times, s.closes)

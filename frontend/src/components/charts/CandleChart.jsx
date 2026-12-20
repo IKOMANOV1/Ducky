@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import usePersisted from '../../usePersisted.js'
 import { LineStyle } from 'lightweight-charts'
 import { COLORS, makeChart, priceFormat, sma, toggleFullscreen, toTime } from './lw.js'
 
@@ -14,8 +15,8 @@ const CandleChart = forwardRef(function CandleChart({ candles, moves = [] }, ref
   const priceEl = useRef(null)
   const rsiEl = useRef(null)
   const api = useRef(null)
-  const [mode, setMode] = useState('candles')
-  const [show, setShow] = useState({ sma20: true, sma50: false, volume: true })
+  const [mode, setMode] = usePersisted('chart.mode', 'candles', (v) => v === 'candles' || v === 'line')
+  const [show, setShow] = usePersisted('chart.layers', { sma20: true, sma50: false, volume: true }, (v) => v && typeof v === 'object')
 
   useEffect(() => {
     const chart = makeChart(priceEl.current)

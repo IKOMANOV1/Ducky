@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import usePersisted from '../usePersisted.js'
 import { api } from '../api.js'
 import { useApp } from '../context.js'
 import { CoinIcon, Change } from '../components/bits.jsx'
@@ -21,8 +22,8 @@ function corrColor(v) {
 
 export default function Compare() {
   const { market } = useApp()
-  const [selected, setSelected] = useState(['BTC', 'ETH', 'SOL'])
-  const [period, setPeriod] = useState(1)
+  const [selected, setSelected] = usePersisted('compare.coins', ['BTC', 'ETH', 'SOL'], (v) => Array.isArray(v) && v.length <= 6)
+  const [period, setPeriod] = usePersisted('compare.period', 1, (v) => Number.isInteger(v) && v >= 0 && v < PERIODS.length)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
 
@@ -30,13 +31,17 @@ export default function Compare() {
     if (selected.length < 2) { setData(null); return }
     const [, interval, limit] = PERIODS[period]
     setError('')
-    api.compare(selected, interval, limit).then(setData).catch((e) => setError(e.message))
+    let cancelled = false  // przy szybkim klikaniu liczy się tylko ostatnia odpowiedź
+    api.compare(selected, interval, limit)
+      .then((d) => { if (!cancelled) setData(d) })
+      .catch((e) => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
   }, [selected, period])
 
   const toggle = (sym) => setSelected((s) => (s.includes(sym) ? s.filter((x) => x !== sym) : s.length >= 6 ? s : [...s, sym]))
 
   const colorOf = (sym) => COLORS.series[selected.indexOf(sym) % COLORS.series.length]
-  const series = useMemo(() => data?.series.map((s) => ({
+  const series = useMemo(() => data?.series.length > 0 && data.series.map((s) => ({
     label: s.symbol, color: colorOf(s.symbol), points: s.points.map((p) => ({ t: p.t, value: p.pct })),
   })), [data]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -69,6 +74,12 @@ export default function Compare() {
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      {data?.missing?.length > 0 && (
+        <p className="notice" role="status">
+          Brak aktualnych danych z giełdy dla: {data.missing.join(', ')} — {data.missing.length === 1 ? 'tę kryptowalutę pominięto' : 'te kryptowaluty pominięto'} w porównaniu. Spróbuj ponownie za kilka minut.
+        </p>
+      )}
+      {data && data.series.length === 0 && selected.length >= 2 && <p className="empty">Za mało wspólnych danych, aby porównać wybrane kryptowaluty w tym okresie.</p>}
       {selected.length < 2 && <p className="empty">Zaznacz co najmniej dwie kryptowaluty.</p>}
       {series && <LinesChart series={series} unit="pct" />}
 

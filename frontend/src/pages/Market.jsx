@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import usePersisted from '../usePersisted.js'
 import { api } from '../api.js'
 import { compactUsd, price } from '../format.js'
 import { Change, CoinIcon, Rsi, Sparkline, Star } from '../components/bits.jsx'
@@ -7,7 +8,7 @@ import { useApp } from '../context.js'
 
 export default function Market({ query }) {
   const { market, watchlist, toggleWatch: onToggleWatch } = useApp()
-  const [onlyWatched, setOnlyWatched] = useState(false)
+  const [onlyWatched, setOnlyWatched] = usePersisted('market.onlyWatched', false, (v) => typeof v === 'boolean')
   const [news, setNews] = useState(null)
 
   useEffect(() => {
